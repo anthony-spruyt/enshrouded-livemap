@@ -552,14 +552,16 @@ def test_the_image_of_an_index_is_fetched_by_its_digest_and_the_attestation_is_n
 
 @pytest.mark.parametrize("members", [(), (Attestation(),), (Attestation(), Attestation())])
 def test_an_index_without_an_image_manifest_is_refused(members, tmp_path):
+    index = Index(*members)
     with pytest.raises(HookCheckError, match="exactly one image manifest, not 0"):
-        pull(Index(*members), tmp_path)
+        pull(index, tmp_path)
     assert not (tmp_path / TAG).exists()
 
 
 def test_an_index_with_two_image_manifests_is_refused(tmp_path):
+    index = Index(Image(), other_image(), Attestation())
     with pytest.raises(HookCheckError, match="exactly one image manifest, not 2"):
-        pull(Index(Image(), other_image(), Attestation()), tmp_path)
+        pull(index, tmp_path)
     assert not (tmp_path / TAG).exists()
 
 
@@ -590,8 +592,9 @@ def test_oversized_image_manifest_is_refused_before_it_is_fetched():
     ],
 )
 def test_the_image_of_an_index_gets_the_same_checks_as_a_plain_image(child, message, tmp_path):
+    index = Index(child, Attestation())
     with pytest.raises(HookCheckError, match=message):
-        pull(Index(child, Attestation()), tmp_path)
+        pull(index, tmp_path)
 
 
 @pytest.mark.parametrize(

@@ -27,6 +27,8 @@ from pathlib import Path
 
 REPOSITORY = "anthony-spruyt/enshrouded-server-exe"
 LABEL_PREFIX = "io.github.anthony-spruyt.enshrouded."
+ATTESTATION_ANNOTATION = "vnd.docker.reference.type"
+ATTESTATION_TYPE = "attestation-manifest"
 EXE_NAME = "enshrouded_server.exe"
 MANIFEST_ACCEPT = ", ".join(
     (
@@ -111,16 +113,19 @@ class Registry:
         body = self._get(url, headers, what, lambda stream: read_json_body(stream, what))
         return parse_json(body, what), "sha256:" + hashlib.sha256(body).hexdigest()
 
+    def image_manifest(self, tag, descriptor):
+        what = f"the image manifest of build {tag}"
+        digest, size = descriptor_fields(descriptor, what, MAX_JSON_BYTES)
+        headers = {"Authorization": f"Bearer {self._bearer}", "Accept": MANIFEST_ACCEPT}
+        url = f"https://ghcr.io/v2/{REPOSITORY}/manifests/{digest}"
+        body = self._get(url, headers, what, lambda stream: read_verified(stream, digest, size, what))
+        return parse_json(body, what)
+
     def config(self, tag, descriptor):
         what = f"the config of build {tag}"
         digest, size = descriptor_fields(descriptor, what, MAX_JSON_BYTES)
-
-        def read(stream):
-            out = io.BytesIO()
-            copy_verified(stream, out, digest, size, what)
-            return out.getvalue()
-
-        return parse_json(self._blob(digest, what, read), what)
+        body = self._blob(digest, what, lambda stream: read_verified(stream, digest, size, what))
+        return parse_json(body, what)
 
     def layer(self, tag, descriptor, dest):
         what = f"the layer of build {tag}"
@@ -236,6 +241,12 @@ def copy_verified(stream, out, digest, size, what):
     print(f"{what}: {digest}, {size} bytes")
 
 
+def read_verified(stream, digest, size, what):
+    out = io.BytesIO()
+    copy_verified(stream, out, digest, size, what)
+    return out.getvalue()
+
+
 def pull_exe(registry, tag, expected_sha256, work):
     try:
         return pull_checked(registry, tag, expected_sha256, work)
@@ -248,6 +259,8 @@ def pull_exe(registry, tag, expected_sha256, work):
 def pull_checked(registry, tag, expected_sha256, work):
     manifest, manifest_digest = registry.manifest(tag)
     print(f"build {tag}: manifest {manifest_digest}")
+    if "manifests" in manifest:
+        manifest = registry.image_manifest(tag, the_one_image(manifest, tag))
     layers = manifest.get("layers")
     if not isinstance(layers, list) or len(layers) != 1:
         count = len(layers) if isinstance(layers, list) else 0
@@ -263,6 +276,20 @@ def pull_checked(registry, tag, expected_sha256, work):
     finally:
         archive.unlink(missing_ok=True)
     return exe
+
+
+def the_one_image(index, tag):
+    entries = index.get("manifests")
+    entries = entries if isinstance(entries, list) else []
+    images = [entry for entry in entries if not is_attestation(entry)]
+    if len(images) != 1:
+        raise HookCheckError(f"the index for build {tag} must hold exactly one image manifest, not {len(images)}")
+    return images[0]
+
+
+def is_attestation(entry):
+    annotations = entry.get("annotations") if isinstance(entry, dict) else None
+    return isinstance(annotations, dict) and annotations.get(ATTESTATION_ANNOTATION) == ATTESTATION_TYPE
 
 
 def check_labels(config, tag, expected_sha256):

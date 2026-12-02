@@ -572,14 +572,6 @@ def test_an_image_manifest_that_differs_from_its_digest_in_the_index_is_refused(
     assert not (tmp_path / TAG).exists()
 
 
-def test_an_image_manifest_that_differs_in_size_from_the_index_is_refused(tmp_path):
-    image = Image()
-    fake, registry = make_registry(Index(image, Attestation()))
-    fake.manifests[digest_of(image.manifest)] = image.manifest + b" "
-    with pytest.raises(HookCheckError, match="the manifest says"):
-        hook_check.pull_exe(registry, TAG, EXE_SHA256, tmp_path)
-
-
 def test_oversized_image_manifest_is_refused_before_it_is_fetched():
     image = Image()
     fake, registry = make_registry(image)

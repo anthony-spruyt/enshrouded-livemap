@@ -30,6 +30,9 @@ EXE = b"MZ synthetic server exe"
 EXE_SHA256 = hashlib.sha256(EXE).hexdigest()
 SIGNED_HOST = "localhost"
 UNUSED_DIR = Path("unused")
+OCI_INDEX = "application/vnd.oci.image.index.v1+json"
+DOCKER_LIST = "application/vnd.docker.distribution.manifest.list.v2+json"
+OCI_IMAGE = "application/vnd.oci.image.manifest.v1+json"
 
 
 def digest_of(data):
@@ -66,6 +69,47 @@ class Image:
             }
         ).encode()
         self.blobs = {digest_of(self.config): self.config, digest_of(self.layer): self.layer}
+        self.manifests = {digest_of(self.manifest): self.manifest}
+
+    def entry(self):
+        return {
+            "mediaType": OCI_IMAGE,
+            "digest": digest_of(self.manifest),
+            "size": len(self.manifest),
+            "platform": {"architecture": "amd64", "os": "linux"},
+        }
+
+
+class Attestation:
+    def __init__(self):
+        self.manifest = json.dumps(
+            {"schemaVersion": 2, "layers": [{"mediaType": "application/vnd.in-toto+json"}]}
+        ).encode()
+        self.manifests = {digest_of(self.manifest): self.manifest}
+        self.blobs = {}
+
+    def entry(self):
+        return {
+            "mediaType": OCI_IMAGE,
+            "digest": digest_of(self.manifest),
+            "size": len(self.manifest),
+            "annotations": {"vnd.docker.reference.type": "attestation-manifest"},
+            "platform": {"architecture": "unknown", "os": "unknown"},
+        }
+
+
+class Index:
+    def __init__(self, *members, tag=TAG, media_type=OCI_INDEX):
+        self.tag = tag
+        self.members = members
+        self.manifest = json.dumps(
+            {"schemaVersion": 2, "mediaType": media_type, "manifests": [member.entry() for member in members]}
+        ).encode()
+        self.manifests = {}
+        self.blobs = {}
+        for member in members:
+            self.manifests.update(member.manifests)
+            self.blobs.update(member.blobs)
 
 
 class Reply:
@@ -91,8 +135,10 @@ class FakeRegistry:
     def __init__(self, *images):
         self.images = {image.tag: image for image in images}
         self.blobs = {}
+        self.manifests = {}
         for image in images:
             self.blobs.update(image.blobs)
+            self.manifests.update(image.manifests)
         self.scripted = []
         self.seen = []
 
@@ -126,7 +172,8 @@ class FakeRegistry:
             return Reply(401)
         if segments[-2] == "manifests":
             image = self.images.get(segments[-1])
-            return Reply(404) if image is None else Reply(body=image.manifest)
+            body = image.manifest if image is not None else self.manifests.get(segments[-1])
+            return Reply(404) if body is None else Reply(body=body)
         return Reply(307, headers={"Location": f"https://{SIGNED_HOST}/blobs/{segments[-1]}"})
 
     def answer_signed(self, digest, headers):
@@ -480,11 +527,74 @@ def test_an_image_without_exactly_one_layer_is_refused(count, tmp_path):
         pull(image, tmp_path)
 
 
-def test_an_index_in_place_of_an_image_is_refused(tmp_path):
+def other_image():
+    return Image(layer=make_layer(((hook_check.EXE_NAME, b"other exe"),)))
+
+
+@pytest.mark.parametrize("media_type", [OCI_INDEX, DOCKER_LIST])
+@pytest.mark.parametrize("attestation_first", [False, True])
+def test_an_index_of_the_image_and_its_attestation_resolves_to_the_image(media_type, attestation_first, tmp_path):
+    members = [Image(), Attestation()]
+    index = Index(*reversed(members) if attestation_first else members, media_type=media_type)
+    exe = pull(index, tmp_path)
+    assert exe.read_bytes() == EXE
+    assert [path.name for path in (tmp_path / TAG).iterdir()] == [hook_check.EXE_NAME]
+
+
+def test_the_image_of_an_index_is_fetched_by_its_digest_and_the_attestation_is_never_fetched(tmp_path):
+    image, attestation = Image(), Attestation()
+    fake, registry = make_registry(Index(image, attestation))
+    hook_check.pull_exe(registry, TAG, EXE_SHA256, tmp_path)
+    urls = [url for url, _, _ in fake.seen]
+    assert any(url.endswith(f"/manifests/{digest_of(image.manifest)}") for url in urls)
+    assert not any(digest_of(attestation.manifest) in url for url in urls)
+
+
+@pytest.mark.parametrize("members", [(), (Attestation(),), (Attestation(), Attestation())])
+def test_an_index_without_an_image_manifest_is_refused(members, tmp_path):
+    index = Index(*members)
+    with pytest.raises(HookCheckError, match="exactly one image manifest, not 0"):
+        pull(index, tmp_path)
+    assert not (tmp_path / TAG).exists()
+
+
+def test_an_index_with_two_image_manifests_is_refused(tmp_path):
+    index = Index(Image(), other_image(), Attestation())
+    with pytest.raises(HookCheckError, match="exactly one image manifest, not 2"):
+        pull(index, tmp_path)
+    assert not (tmp_path / TAG).exists()
+
+
+def test_an_image_manifest_that_differs_from_its_digest_in_the_index_is_refused(tmp_path):
     image = Image()
-    image.manifest = json.dumps({"schemaVersion": 2, "manifests": []}).encode()
-    with pytest.raises(HookCheckError, match="exactly one layer"):
-        pull(image, tmp_path)
+    fake, registry = make_registry(Index(image, Attestation()))
+    fake.manifests[digest_of(image.manifest)] = image.manifest.replace(b'"schemaVersion": 2', b'"schemaVersion": 3')
+    with pytest.raises(HookCheckError, match=r"has digest sha256:[0-9a-f]{64}, but the manifest says"):
+        hook_check.pull_exe(registry, TAG, EXE_SHA256, tmp_path)
+    assert not (tmp_path / TAG).exists()
+
+
+def test_oversized_image_manifest_is_refused_before_it_is_fetched():
+    image = Image()
+    fake, registry = make_registry(image)
+    descriptor = {"digest": digest_of(image.manifest), "size": hook_check.MAX_JSON_BYTES + 1}
+    with pytest.raises(HookCheckError, match="more than"):
+        registry.image_manifest(TAG, descriptor)
+    assert len(fake.seen) == 1
+
+
+@pytest.mark.parametrize(
+    ("child", "message"),
+    [
+        (Image(layers=2), "exactly one layer, not 2"),
+        (Image(labels={}), "build-id"),
+        (Image(layer=make_layer(((hook_check.EXE_NAME, b"different bytes"),))), "expected " + EXE_SHA256),
+    ],
+)
+def test_the_image_of_an_index_gets_the_same_checks_as_a_plain_image(child, message, tmp_path):
+    index = Index(child, Attestation())
+    with pytest.raises(HookCheckError, match=message):
+        pull(index, tmp_path)
 
 
 @pytest.mark.parametrize(

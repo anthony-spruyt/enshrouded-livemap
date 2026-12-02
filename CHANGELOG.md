@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.10.1](https://github.com/anthony-spruyt/enshrouded-livemap/compare/v1.10.0...v1.10.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **builds:** support server build 27054986 ([#46](https://github.com/anthony-spruyt/enshrouded-livemap/issues/46)) ([b51d33f](https://github.com/anthony-spruyt/enshrouded-livemap/commit/b51d33f9f83ec470cde65c9b2a0312a09e395ec0))
+* **compat:** follow an image index to its image in the hook check ([#47](https://github.com/anthony-spruyt/enshrouded-livemap/issues/47)) ([194d65c](https://github.com/anthony-spruyt/enshrouded-livemap/commit/194d65c23fd48361507210f205a027da521837b8))
+
 ## [1.10.0](https://github.com/anthony-spruyt/enshrouded-livemap/compare/v1.9.1...v1.10.0) (2026-11-09)
 
 

@@ -354,6 +354,33 @@
       "expected_operands": {
         "entity_table": "0x838"
       }
+    },
+    {
+      "label": "27094742",
+      "buildids": [
+        "27094742"
+      ],
+      "time_date_stamp": 1796228137,
+      "size_of_image": "0x1dfc000",
+      "sigset": "patch2",
+      "mining_layout": "stack_record",
+      "steam": {
+        "depot": "2278521",
+        "manifest": "2830565008765237685",
+        "exe_sha256": "3eda8e4e573afc5cea38620d1cc00edfc9944ccab1dc2a9fe8360dfe7c3ed956"
+      },
+      "expected": {
+        "player_table": "0x7c9760",
+        "movement": "0x9685a",
+        "daytime": "0x97b962",
+        "registry": "0x682500",
+        "bases": "0xf0310",
+        "chat_post": "0x926a60",
+        "param_entity": "0x6639b0"
+      },
+      "expected_operands": {
+        "entity_table": "0x838"
+      }
     }
   ]
 }

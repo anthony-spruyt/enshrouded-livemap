@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.3](https://github.com/anthony-spruyt/enshrouded-livemap/compare/v1.10.2...v1.10.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **builds:** support server build 27235125 ([#52](https://github.com/anthony-spruyt/enshrouded-livemap/issues/52)) ([3e0f0bb](https://github.com/anthony-spruyt/enshrouded-livemap/commit/3e0f0bb34ec2802df32e63ed930d8e0b745824de))
+
 ## [1.10.2](https://github.com/anthony-spruyt/enshrouded-livemap/compare/v1.10.1...v1.10.2) (2026-12-03)
 
 

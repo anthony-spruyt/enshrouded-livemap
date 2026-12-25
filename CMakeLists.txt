@@ -18,7 +18,7 @@ FetchContent_Declare(
     safetyhook
     GIT_REPOSITORY https://github.com/cursey/safetyhook.git
     # renovate: depName=cursey/safetyhook datasource=github-tags
-    GIT_TAG 19223663fb8a573253ffb2e82da87cc354bf5c16 # v0.7.0
+    GIT_TAG 2d7ce048445f22103c2dbb65253eddaeed13e583 # v0.8.0
 )
 FetchContent_MakeAvailable(safetyhook)
 
